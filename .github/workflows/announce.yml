@@ -1,0 +1,53 @@
+name: Discord announcements
+
+# Posts to your Discord channel only when you press "Run workflow" with your own message.
+# (It used to post by itself on every push that changed SCRIPT_BUILD / PAYLOAD_VERSION; the
+# owner turned that off. To bring it back, add a `push:` trigger for those two files again.)
+# Needs the repository secret DISCORD_WEBHOOK_URL (Discord: channel settings > Integrations >
+# Webhooks > New Webhook > Copy Webhook URL). Without it the workflow posts nothing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: Title of the announcement
+        required: true
+        default: Puppy Admin news
+      message:
+        description: "Text (use \\n for new lines)"
+        required: true
+      ping:
+        description: "none, here, everyone or role:<role id>"
+        required: false
+        default: none
+
+permissions:
+  contents: read
+
+jobs:
+  announce:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 100
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test the announcer
+        run: python -m unittest tools/test_announce.py
+      - name: Announce the update
+        if: github.event_name == 'push'
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: python tools/announce.py --push "$BEFORE" "$AFTER"
+      - name: Post your message
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          TITLE: ${{ inputs.title }}
+          MESSAGE: ${{ inputs.message }}
+          PING: ${{ inputs.ping }}
+        run: python tools/announce.py --title "$TITLE" --message "$MESSAGE" --ping "$PING"
